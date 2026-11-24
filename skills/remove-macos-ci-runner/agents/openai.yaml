@@ -1,0 +1,4 @@
+interface:
+  display_name: "macOS CI Runner 削除"
+  short_description: "対象の GitHub Runner と不要な macOS CI ユーザーを確認して削除する"
+  default_prompt: "$remove-macos-ci-runner を使って、指定する Runner と不要な CI ユーザーの削除を進めてください。"

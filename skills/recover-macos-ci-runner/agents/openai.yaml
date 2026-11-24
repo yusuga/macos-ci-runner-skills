@@ -1,0 +1,4 @@
+interface:
+  display_name: "macOS CI Runner 復旧"
+  short_description: "macOS の CI Runner を診断し、必要な対象だけ復旧して最新 PR の開始を確認する"
+  default_prompt: "$recover-macos-ci-runner で対象 Runner の状態を診断し、必要な復旧と最新 PR head の CI 開始確認を進めてください。"

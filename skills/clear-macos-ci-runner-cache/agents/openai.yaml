@@ -1,0 +1,6 @@
+interface:
+  display_name: "macOS CI Runner キャッシュ削除"
+  short_description: "CI が空いているときに再生成可能なキャッシュを削除し、停止復帰と容量を報告"
+  default_prompt: "$clear-macos-ci-runner-cache で、この Mac の対象 CI runner を特定して再生成可能なキャッシュを削除し、容量の前後と復帰結果を報告してください。"
+policy:
+  allow_implicit_invocation: true

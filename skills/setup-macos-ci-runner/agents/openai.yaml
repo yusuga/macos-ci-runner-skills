@@ -1,0 +1,4 @@
+interface:
+  display_name: "macOS CI Runner 構築"
+  short_description: "管理者側から macOS の CI ユーザーと GitHub Runner を構築する"
+  default_prompt: "$setup-macos-ci-runner を使って、この Mac にリポジトリ用の CI Runner を構築してください。"
