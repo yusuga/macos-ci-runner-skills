@@ -78,6 +78,8 @@ root で動かす script / staging は CI UID が変更できない信頼領域�
 
 構築処理は管理者側のローカル Terminal で行う。必要な管理者認証は `sudo`、新 CI パスワードは `sysadminctl -password -` 等のその OS の非表示プロンプトへ入力する。パスワードをコマンド引数・チャット・ファイル・ログへ保存しない。画面操作が必要なら OS の標準画面へ案内する。CI ユーザーの通常作業は不要。
 
+Terminal を開く直前のチャット案内は「Terminal が自動で開きます。開いたら、画面の案内に沿って操作してください。」に留める。生成する構築スクリプトは Terminal が開くと処理を始め、追加の Return 待ちは設けない。スクリプトは認証を呼ぶ直前に、その操作が必要な理由を Terminal に表示する。新規ユーザー作成時は、macOS のシステム管理アクセスの許可ダイアログも作成コマンドの直前に案内する。既存ユーザーへの追加では、最初に CI UID でコマンドを実行する前に管理者認証の理由を表示する。
+
 以下は、値を確定し検査した後に組み立てる構築 script の基本形。`ci_user` / `ci_home` は読み取った実値であり、下記が未設定なら実行を拒否する。sudo 認証は token 発行より前に済ませる。root 入口と CI 降格前に `cd /` し、管理者の private staging cwd を CI に継承しない。
 
 ```bash
@@ -99,13 +101,35 @@ Python で CI 側の処理を実行する場合、macOS の `/usr/bin/python3` �
 ### 新規ユーザーの場合
 
 1. 短名の不存在、候補 home の不存在、同名 directory service account の不存在を確認する。UID を固定しない。
-2. OS の `sysadminctl` の使用法を確認し、標準ユーザーを `sudo /usr/sbin/sysadminctl -addUser "$ci_user" -fullName "$ci_display" -home "$ci_home" -shell /bin/zsh -password -` で作る。`-admin` は付けない。home の初期化は `createhomedir -c -u "$ci_user"` 等の OS 標準手段を使い、CI 所有と 700 を確認する。既存なら新規作成はせず検査・再開へ進む。
-3. `id`、`dscl` の home、admin 非所属、home の owner/mode/link を再確認する。`sysadminctl` の終了コードだけで成功としない。CI 領域への通常の配置は以後 CI UID で行う。
+2. OS の `sysadminctl` の使用法を確認し、下記の案内を出して標準ユーザーを作る。`-admin` は付けない。home の初期化は `createhomedir -c -u "$ci_user"` 等の OS 標準手段を使い、CI 所有と 700 を確認する。既存なら新規作成はせず検査・再開へ進む。
+3. `id`、`dscl` の home、admin 非所属、home の owner/mode/link を再確認する。`sysadminctl` の終了コードだけで成功としない。作成と検証が成功してから CI 領域への配置と Runner 登録へ進む。CI 領域への通常の配置は以後 CI UID で行う。
 4. 個人 home の境界を CI UID から確認する。必要な ACE の例は `sudo chmod +a "user:$ci_user deny list,search,readattr,readextattr,readsecurity" "$personal_home"`。既存の有効な拒否があれば重複追加しない。構築で追加した ACE だけを復元対象にし、ACL 全体を消さない。
+
+新規ユーザー作成時の Terminal 表示例。構築スクリプトでは、それぞれのコマンドの直前に表示する。
+
+```bash
+printf '%s\n' "標準ユーザー $ci_user の作成に管理者権限が必要です。" \
+  '求められたら、現在の Mac 管理者のパスワードを入力してください。入力は非表示です。'
+/usr/bin/sudo -v
+
+printf '%s\n' "$ci_user のログイン用パスワードを設定してください。入力は非表示です。" \
+  'macOS が「Terminal がこのコンピュータを管理しようとしています」と表示したら、' \
+  'ユーザー作成に必要な許可なので［許可］または［OK］を選んでください。'
+/usr/bin/sudo /usr/sbin/sysadminctl -addUser "$ci_user" -fullName "$ci_display" \
+  -home "$ci_home" -shell /bin/zsh -password -
+```
 
 ### 既存ユーザーの場合
 
 前節の安全条件と既存の配置を確認する。パスワード再設定、home の全域変更、既存 Runner の再登録、共通ツールの置換をしない。共用ユーザー内に別 repository の専用 root / service / logs を作る。
+
+保護対象 home へのアクセス可否の確認など、最初の `as_ci` より前に、Terminal で認証の理由を表示してから `sudo -v` を実行する。
+
+```bash
+printf '%s\n' "既存の CI ユーザー $ci_user の権限でアクセスと配置先を確認するため、管理者認証を行います。" \
+  '求められたら、現在の Mac 管理者のパスワードを入力してください。入力は非表示です。'
+/usr/bin/sudo -v
+```
 
 ### 必要ツール
 
@@ -132,6 +156,8 @@ set +x
 unset GH_DEBUG
 : "${github_host:?}" "${repository:?}" "${runner_root:?}"
 : "${repository_url:?}" "${runner_name:?}" "${runner_labels:?}"
+printf '%s\n' 'CI ユーザーの権限で Runner を登録するため、管理者認証を確認します。' \
+  '求められたら、現在の Mac 管理者のパスワードを入力してください。入力は非表示です。'
 /usr/bin/sudo -v
 gh api --hostname "$github_host" --method POST \
   "repos/$repository/actions/runners/registration-token" --jq .token |
