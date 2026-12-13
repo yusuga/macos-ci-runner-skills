@@ -5,7 +5,7 @@ macOS 上の GitHub Actions self-hosted runner を構築・運用するための
 | スキル | できること |
 | --- | --- |
 | [`setup-macos-ci-runner`](skills/setup-macos-ci-runner/SKILL.md) | CI 用の標準ユーザーを用意し、リポジトリに runner を登録して、ログイン時に起動するよう設定する |
-| [`recover-macos-ci-runner`](skills/recover-macos-ci-runner/SKILL.md) | 既存 runner の状態を調べ、必要に応じて対象の runner を復旧する |
+| [`recover-macos-ci-runner`](skills/recover-macos-ci-runner/SKILL.md) | 既存 runner を診断し、消失した登録の再登録から CI 開始確認まで単独で行う |
 | [`clear-macos-ci-runner-cache`](skills/clear-macos-ci-runner-cache/SKILL.md) | キャッシュの容量と削除候補を確認し、再生成できるものを削除する |
 | [`remove-macos-ci-runner`](skills/remove-macos-ci-runner/SKILL.md) | runner の登録と自動起動を解除し、必要に応じて CI ユーザーとホームを整理する |
 

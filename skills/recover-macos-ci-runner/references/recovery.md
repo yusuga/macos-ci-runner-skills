@@ -8,6 +8,14 @@ GitHub は管理者側の `gh` または接続済み GitHub ツールで読む�
 
 作業ログは作業先の指示に沿った一意な private ディレクトリへ保存する。Git checkout 内に作る場合は Git の除外を確認する。API 原本には認証 header を含めない。helper から返る定型イベント以外の Runner 生ログ、process argv/env、credentials を無差別に収集・表示しない。
 
+## 復旧の順序
+
+1. 対象を固定し、CI ユーザーの GUI ログインを確認する。対象 UID の `gui/UID` domain、本人のログイン記録（`who` の console 行など）、helper の manageruid を照合する。前面ユーザーが管理者でも背景の CI セッションは維持できる。helper の不通、権限エラー、UID のプロセスの有無だけでは未ログインと判定しない。観測不足は下記の管理者経路で補う。
+2. 未ログインを確認したら、実際の短名を入れて「この Mac で〈CI ユーザー〉に GUI ログインしてください。ログアウトせず、高速ユーザ切替で管理者に戻り、このチャットにお知らせください」と案内する。パスワードは Mac で本人が入力する。返答後に第 1 項から再確認する。ログイン前の状態で変更を決めず、自動起動・再接続を待つ。
+3. 下記の GitHub とローカルの観測を更新する。対象 job が動作中なら保護する。登録が見つからなければ [再登録手順](reregister.md) の判定を優先し、旧登録では起動しない。登録が一致して online なら割当とローカルの整合を確認する。offline の場合は下記の判断表で未ロードとロード済みを分ける。
+4. 各操作後は 15–30 秒間隔で最大 5 分、対象サービス・PID・UID、該当 ID の online 状態、job と Worker を再観測する。復帰したら直ちに最終確認へ進む。再登録後は新 ID を使う。明確に別の原因が残れば最新の観測からその原因に限って次の処置を選ぶ。例えばログイン後も登録が消えていれば再登録し、新 ID を確認してから読み込む。
+5. 同じ復旧中に同じ変更を繰り返さない。操作・対象・結果を記録し、再診断で観測期限を延ばさない。成否不明、競合、権限不足、期限切れ、進展なしなら変更を止め、確認済みの段階と残条件を報告する。診断のみの依頼では操作せず、必要な本人操作と次の処置を説明する。
+
 ## GitHub の読取と最新 head の特定
 
 以下はすべて GET。`HOST`・`OWNER` 等は確認済みの値で置き換え、shell 用に引用する。`-f` / `-F` を追加する場合も `--method GET` を維持する。リストは `--paginate` で最終ページまで取得し、複数ページの JSON はページごとに解釈する（単一 JSON object として読まない）。接続済みツールを使う場合も全ページを読む。
@@ -53,8 +61,10 @@ CLIENT="$SKILL_DIR/scripts/recovery_client.py"
 | GitHub job が対象 `runner_id` で `in_progress`、対応 Worker と step の進行あり | 正常実行を優先。再起動しない。遅いだけの場合はテストやビルドの進捗を確認する。 |
 | Worker が残るが job は完了、同じ attempt に対応し、新しい job 割当なし | 残留候補。active job 全ページ、Worker の親子関係・CI UID・時刻を再照合。対応不明なら停止せず未確認扱い。必要性と依頼範囲が確定後、対象 label の再起動を選べる。 |
 | session conflict / 既存 session の定型イベント、Listener 再接続、正常 job の裏付けなし | 最大 5 分・15–30 秒間隔で自然収束を観測。別の同一登録 Runner や重複 Listener を調べる。無差別 kill・再登録をしない。 |
+| 旧 ID が 404、または一覧に見当たらない | [登録消失の判定・再登録](reregister.md) へ。未確定の間は変更しない。 |
 | Runner offline、固定 LaunchAgent が失敗、対応する正常 job なし | GUI session 存在、ロード済みの固定対象と必要性を確認し、依頼範囲内なら一度再起動。GUI 未ログインなら本人のローカルログインが先。 |
-| 固定 LaunchAgent が未ロード・plist 不在 | `kickstart` は未ロードのサービスを登録しない。権限エラーと不在を区別し、既存 plist の内容を照合して管理者経路での個別再読込を計画する。構成自体の不足は setup の別工程へ。helper の restart を繰り返さない。 |
+| 登録一致・offline、固定 LaunchAgent が未ロード | [既存 LaunchAgent の読込](#既存-launchagent-の読込) を実施する。未ロードの対象に restart は送らない。 |
+| plist 不在・破損・設定不一致 | 読込や再登録を止め、不足箇所と必要な構成修復を示す。自動生成・上書きはしない。 |
 | 古い head の run が最新 run を阻害 | workflow の concurrency と run/attempt/head を確認。古いだけで cancel しない。具体 ID と理由を提示し、既存承認がなければ確認後にその run だけ cancel。 |
 | head が観測中に更新 | 最新 head と run を再取得。旧 head の結果を完了条件にしない。新 head が未発火なら trigger/filters/承認待ちを調べる。 |
 | queued、Runner online/idle、job の要求 labels が一致しない | `runs-on`、job `labels`、Runner labels と runner group/repository access を照合。再起動対象ではない。labels や group の変更は復旧範囲と承認を確認する。 |
@@ -62,6 +72,22 @@ CLIENT="$SKILL_DIR/scripts/recovery_client.py"
 | `needs` の先行 job 未完了、条件式による待機・skip | 依存 job と `if` を確認。Runner の再起動は不要。 |
 | environment 承認、保護規則、待機タイマー、fork 初回承認待ち | pending deployments と GitHub UI の理由を確認。承認や bypass を自動実行しない。必要な本人操作を具体化する。 |
 | API / helper 権限不足、時刻不一致、job/Worker の対応不明 | 状態は unknown。再起動・cancel を許可する証拠として扱わず、不足する観測を取得する。 |
+
+## 既存 LaunchAgent の読込
+
+対象の起動を含む復旧依頼でのみ実施する。helper は未ロード時に status 取得自体が失敗し得る。下記の管理者認証経路で、対象 CI の GUI context と UID の両方を指定して直接確認する。管理者側で検証済みの数値 UID、短名、単一 label、既存 plist の絶対パスを使う。
+
+1. `launchctl print gui/UID` が成功し、同じ context で `launchctl print gui/UID/LABEL` が明示的に当該サービス不在を示すことを確認する。全文を保存・表示せず必要な行のみ抽出する。権限不足や一般的な非ゼロ終了は不在の証拠にならない。`launchctl print-disabled gui/UID` で対象が無効化されていれば勝手に有効化しない。
+2. CI の `~/Library/LaunchAgents` 内の既存 plist を `plutil -lint` と `plistlib` で調べる。設置記録と .service、Label、CI ユーザー、WorkingDirectory、ProgramArguments の専用 runsvc.sh、RunAtLoad=true、環境・ログ出力先を照合する。別の Program や想定外の引数・設定がないこと、関連パスと親の所有者・権限・ACL、リンクの有無、runsvc.sh の実行可否を確認する。未確認・異常・無効化なら停止する。
+3. 起動直前に CI UID で WorkingDirectory の `.runner` を [再登録手順の第 1 節](reregister.md) と同じ形式で限定読取し、agentId・agentName・gitHubUrl を設置記録（再登録直後は検証済みの新 ID と登録記録）および管理者 API の対象 ID・名前・host/owner/repo と照合する。読取不能・不一致なら停止する。続けて GUI・未ロード・plist と登録 ID・名前・repo・labels の一致、offline かつ busy=false、該当 PR head、全 active job と対象プロセスを再確認する。対象の Listener・Worker・子孫、更新中の処理、割当、競合がなく、観測が完全なときだけ進める。自動起動済みなら変更せず再診断する。
+4. 下記を一度だけ実行する。管理者認証を先に済ませ、`asuser` に加えて CI UID に降格する。domain 全体の bootout、無条件の kickstart、他サービスの操作は行わない。
+
+```bash
+/usr/bin/sudo -n /bin/launchctl asuser "$CI_UID" \
+  /usr/bin/sudo -n -H -u "$CI_USER" /bin/launchctl bootstrap "gui/$CI_UID" "$PLIST"
+```
+
+5. 終了コードにかかわらず [復旧の順序](#復旧の順序) の第 4 項へ戻る。失敗や応答消失時はロード状態を直接確認し、再送しない。ロード成功だけでは復旧完了にしない。ロード済みでも起動直後に終了した場合は終了コードと限定ログを確認し、原因不明のまま再起動を重ねない。
 
 ## 再起動と run キャンセルの境界
 
@@ -91,6 +117,6 @@ helper の初回導入・allowlist 追加・設定変更が必要なら構築 sk
 
 ## 最終確認と報告
 
-最新 PR head を再取得し、対応する run/attempt と対象 job の `runner_id`・`started_at` を確認する。Runner 割当・ジョブ開始は「その job が対象 Runner に割り当てられ実行開始」、選択ジョブ成功は「テスト対象を選ぶ job 自体の conclusion が success」、テスト本体開始は「対応するテスト step が実行開始」として区別する。選択ジョブがない workflow では該当なしとする。checkout SHA の証拠が未取得ならその点も明記する。最新 head に対応する job が別 Runner で動いた場合、CI 開始と対象 Runner の選択確認を分ける。
+対象 PR がなければ Runner の online と実行状態を報告し、ジョブを新規発火しない。対象 PR があれば最新 PR head を再取得し、対応する run/attempt と対象 job の `runner_id`・`started_at` を確認する。Runner 割当・ジョブ開始は「その job が対象 Runner に割り当てられ実行開始」、選択ジョブ成功は「テスト対象を選ぶ job 自体の conclusion が success」、テスト本体開始は「対応するテスト step が実行開始」として区別する。選択ジョブがない workflow では該当なしとする。checkout SHA の証拠が未取得ならその点も明記する。最新 head に対応する job が別 Runner で動いた場合、CI 開始と対象 Runner の選択確認を分ける。
 
 報告には対象、原因または未確定理由、行った操作、キャンセル ID と承認根拠、最新 head/run/job、online/Runner 割当/選択ジョブ成功/テスト本体開始/全 CI の各到達点、期限内に残った条件を簡潔に含める。全 CI 成功は必要な job 群の完了結果を確認した場合だけ報告する。
